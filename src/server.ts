@@ -1,6 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { catalog } from "./catalog";
+import { createCatalogHost } from "./host";
+import type { Sandbox, SandboxLimits } from "./sandbox/types";
 import { searchCatalog } from "./search";
 
 export const SERVER_INFO = { name: "mcp-agent-runtime", version: "0.1.0" } as const;
@@ -9,12 +11,18 @@ export const SERVER_INFO = { name: "mcp-agent-runtime", version: "0.1.0" } as co
  * Builds the MCP server. The public surface is exactly two tools:
  *
  * - `search` discovers capabilities in the catalog.
- * - `execute` will run model-written code against those capabilities (step 2).
+ * - `execute` runs model-written code in a sandbox (see src/sandbox).
  *
  * A new server is built per request: the Worker is stateless, and every piece
  * of state will live in storage keyed by user, never in this object.
  */
-export function createServer(): McpServer {
+export interface ServerOptions {
+  /** Where `execute` runs code. Any backend that passes the contract tests. */
+  sandbox: Sandbox;
+  limits?: SandboxLimits;
+}
+
+export function createServer(options: ServerOptions): McpServer {
   const server = new McpServer(SERVER_INFO);
 
   server.registerTool(
@@ -41,27 +49,16 @@ export function createServer(): McpServer {
     {
       title: "Execute code",
       description:
-        "Run JavaScript against the capabilities found with `search`. Not implemented yet: for now it echoes the code back.",
+        "Run JavaScript in a sandbox. `code` is the body of an async function that receives `host`; use `return` to send a value back. console output is captured. The sandbox has no network and no access to server configuration. Capabilities found with `search` are called as `await host.<name>(...)`; ones marked planned throw until their step lands.",
       inputSchema: {
-        code: z.string().min(1).describe("JavaScript source to run"),
+        code: z.string().min(1).describe("Body of an async function, e.g. `return 1 + 1`"),
       },
     },
     async ({ code }) => {
+      const result = await options.sandbox.run(code, createCatalogHost(catalog), options.limits);
       return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify(
-              {
-                status: "not_implemented",
-                note: "Sandboxed execution lands in step 2. Echoing the code back.",
-                code,
-              },
-              null,
-              2,
-            ),
-          },
-        ],
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        ...(result.ok ? {} : { isError: true }),
       };
     },
   );

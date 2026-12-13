@@ -1,10 +1,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import worker, { type Env } from "../src/index";
+import { FakeLoader } from "./fake-loader";
 
 export const TEST_TOKEN = "test-token-not-a-real-secret";
 export const BASE_URL = "https://mcp.test";
-export const env: Env = { AUTH_TOKEN: TEST_TOKEN };
+/** Answers every `execute` as if the code returned 2 and logged "hi". */
+export const fakeLoader = new FakeLoader(async () => ({ ok: true, valueJson: "2", logs: ["hi"] }));
+export const env: Env = { AUTH_TOKEN: TEST_TOKEN, LOADER: fakeLoader.asBinding() };
 
 /** Calls the Worker's fetch handler directly, no network involved. */
 export function callWorker(input: RequestInfo | URL, init?: RequestInit, workerEnv: Env = env) {
@@ -16,9 +19,9 @@ export function callWorker(input: RequestInfo | URL, init?: RequestInit, workerE
  * An official SDK client wired to the Worker through a custom fetch. If this
  * client can initialize, list tools and call them, any spec-compliant host can.
  */
-export async function connectClient(token = TEST_TOKEN): Promise<Client> {
+export async function connectClient(token = TEST_TOKEN, workerEnv: Env = env): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL("/mcp", BASE_URL), {
-    fetch: (input, init) => callWorker(input, init),
+    fetch: (input, init) => callWorker(input, init, workerEnv),
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });

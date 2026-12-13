@@ -42,10 +42,16 @@ describe("MCP surface", () => {
     expect(result.isError).toBe(true);
   });
 
-  it("execute echoes the code back until step 2", async () => {
+  it("execute returns the sandbox result as JSON", async () => {
     client = await connectClient();
-    const code = "return 1 + 1";
-    const result = await client.callTool({ name: "execute", arguments: { code } });
-    expect(JSON.parse(textOf(result))).toMatchObject({ status: "not_implemented", code });
+    const result = await client.callTool({ name: "execute", arguments: { code: "return 1 + 1" } });
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(textOf(result))).toEqual({ ok: true, value: 2, logs: ["hi"] });
+  });
+
+  it("execute rejects empty code", async () => {
+    client = await connectClient();
+    const result = await client.callTool({ name: "execute", arguments: { code: "" } });
+    expect(result.isError).toBe(true);
   });
 });

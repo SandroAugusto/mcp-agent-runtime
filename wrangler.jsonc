@@ -3,5 +3,7 @@
   "name": "mcp-agent-runtime",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // One isolate per `execute` call. See src/sandbox.ts.
+  "worker_loaders": [{ "binding": "LOADER" }]
 }
