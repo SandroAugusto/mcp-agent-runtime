@@ -48,10 +48,12 @@ claude mcp add --transport http agent-runtime http://localhost:8787/mcp \
 npm run check   # type check + tests
 ```
 
-All tests run inside `workerd` through `@cloudflare/vitest-plugin`, with the bindings from `wrangler.jsonc`. They drive the Worker's `fetch` handler with the official MCP SDK client, so they exercise the real protocol handshake without a network.
+All tests run inside `workerd` through `@cloudflare/vitest-plugin`, with the bindings from `wrangler.jsonc`. No Cloudflare account is needed.
 
-- Protocol, auth and host-side sandbox logic use a fake Worker Loader that records what was loaded, so the expected load options and limits can be checked exactly.
-- `test/isolate.test.ts` uses the real Worker Loader, so the code runs in real isolates. It checks the return value and logs, that `env` and the auth token are out of reach, that `fetch` is blocked, error reporting, that the output limits hold even when the code replaces the harness, that globals don't carry over between calls, and the wall clock limit.
+- `test/sandbox-contract.ts` is the behavior every sandbox backend must have: return value and logs, errors, no network, no server configuration, capability calls with JSON only, a frozen `host`, output caps, no globals carried over between runs, and the wall clock limit. Each backend's test file runs it against real code execution.
+- `test/worker-loader.test.ts` adds what is specific to the Worker Loader backend: the load options, and that the output caps hold even when the code replaces the guest entrypoint.
+- `test/e2e.test.ts` calls `execute` through the MCP protocol with the Worker's real bindings.
+- The other tests cover the protocol, auth and search, using a fake Worker Loader.
 
 The CPU limit is not tested. Local `workerd` ignores `cpuMs`, and a synchronous infinite loop blocks the whole local runtime, so that case can only be checked on a deployed Worker.
 
@@ -60,13 +62,19 @@ The CPU limit is not tested. Local `workerd` ignores `cpuMs`, and a synchronous 
 - **Stateless Worker.** Each request builds a fresh MCP server and transport (no session id, JSON responses instead of SSE). State will live in storage keyed by user, never in memory.
 - **Fail closed.** A missing `AUTH_TOKEN` on the server rejects every request instead of allowing all of them.
 - **Constant-time token check.** Both tokens are hashed before comparing, so timing reveals neither the token length nor a matching prefix.
-- **One isolate per call.** `execute` loads the code with the Worker Loader binding into a new isolate with an empty `env` and `globalOutbound: null`, so `fetch()` and `connect()` throw. The code is the body of an async function that receives `host`; capabilities that are still planned throw when called.
-- **Limits.** 50 ms of CPU (enforced by the platform, not locally) and 5 s of wall clock time, after which the host stops waiting and returns a `TimeoutError`. Logs are capped at 100 lines of 1,000 characters and the return value at 100,000 characters. The host applies these caps again on its side, since code in the isolate can replace the harness that applies them there.
+- **Swappable sandbox.** `execute` depends only on the `Sandbox` interface in `src/sandbox/types.ts`. A backend can replace another once it passes the contract tests. The interface pins down behavior, not how strong the boundary is, so each backend documents its own.
+- **Capabilities as data.** Code in the sandbox reaches the host through one function: a capability name and JSON input in, JSON or an error out. Errors travel as data, so no exception crosses the boundary. Any backend can bridge that.
+- **Limits applied twice.** Logs are capped at 100 lines of 1,000 characters and the return value at 100,000 characters. The guest applies these caps, and the host applies them again, since the code can replace the guest side.
 - **No Node compatibility flag.** The Worker only uses Web Standard APIs (`Request`, `Response`, `crypto.subtle`).
+
+### Backends
+
+| Backend | Boundary | CPU limit | Runs on |
+| --- | --- | --- | --- |
+| `WorkerLoaderSandbox` | A new V8 isolate per call, with an empty `env` and `globalOutbound: null` | 50 ms, enforced by the platform (not locally) | Local `workerd`; deploying needs the Workers Paid plan |
+
+The wall clock limit is 5 s for every backend: after that the host stops waiting and returns a `TimeoutError`.
 
 ## Deploying
 
-```sh
-npx wrangler secret put AUTH_TOKEN
-npm run deploy
-```
+The only backend so far needs the Workers Paid plan, so this project currently runs locally only (`npm run dev`).

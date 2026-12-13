@@ -1,5 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { isAuthorized, unauthorized } from "./auth";
+import { WorkerLoaderSandbox } from "./sandbox/worker-loader";
 import { createServer } from "./server";
 
 export interface Env {
@@ -17,7 +18,7 @@ async function handleMcp(request: Request, env: Env): Promise<Response> {
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
-  const server = createServer({ loader: env.LOADER });
+  const server = createServer({ sandbox: new WorkerLoaderSandbox(env.LOADER) });
   await server.connect(transport);
 
   try {

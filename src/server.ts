@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { catalog } from "./catalog";
-import { type SandboxLimits, runInSandbox } from "./sandbox";
+import { createCatalogHost } from "./host";
+import type { Sandbox, SandboxLimits } from "./sandbox/types";
 import { searchCatalog } from "./search";
 
 export const SERVER_INFO = { name: "mcp-agent-runtime", version: "0.1.0" } as const;
@@ -10,14 +11,14 @@ export const SERVER_INFO = { name: "mcp-agent-runtime", version: "0.1.0" } as co
  * Builds the MCP server. The public surface is exactly two tools:
  *
  * - `search` discovers capabilities in the catalog.
- * - `execute` runs model-written code in an isolate (see sandbox.ts).
+ * - `execute` runs model-written code in a sandbox (see src/sandbox).
  *
  * A new server is built per request: the Worker is stateless, and every piece
  * of state will live in storage keyed by user, never in this object.
  */
 export interface ServerOptions {
-  /** Worker Loader binding used to create one isolate per `execute` call. */
-  loader: WorkerLoader;
+  /** Where `execute` runs code. Any backend that passes the contract tests. */
+  sandbox: Sandbox;
   limits?: SandboxLimits;
 }
 
@@ -48,13 +49,13 @@ export function createServer(options: ServerOptions): McpServer {
     {
       title: "Execute code",
       description:
-        "Run JavaScript in a sandboxed isolate. `code` is the body of an async function that receives `host`; use `return` to send a value back. console output is captured. The sandbox has no network and no access to server configuration. Capabilities found with `search` are called as `await host.<name>(...)`; ones marked planned throw until their step lands.",
+        "Run JavaScript in a sandbox. `code` is the body of an async function that receives `host`; use `return` to send a value back. console output is captured. The sandbox has no network and no access to server configuration. Capabilities found with `search` are called as `await host.<name>(...)`; ones marked planned throw until their step lands.",
       inputSchema: {
         code: z.string().min(1).describe("Body of an async function, e.g. `return 1 + 1`"),
       },
     },
     async ({ code }) => {
-      const result = await runInSandbox(options.loader, code, catalog, options.limits);
+      const result = await options.sandbox.run(code, createCatalogHost(catalog), options.limits);
       return {
         content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
         ...(result.ok ? {} : { isError: true }),
