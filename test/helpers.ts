@@ -19,9 +19,9 @@ export function callWorker(input: RequestInfo | URL, init?: RequestInit, workerE
  * An official SDK client wired to the Worker through a custom fetch. If this
  * client can initialize, list tools and call them, any spec-compliant host can.
  */
-export async function connectClient(token = TEST_TOKEN): Promise<Client> {
+export async function connectClient(token = TEST_TOKEN, workerEnv: Env = env): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL("/mcp", BASE_URL), {
-    fetch: (input, init) => callWorker(input, init),
+    fetch: (input, init) => callWorker(input, init, workerEnv),
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });
   const client = new Client({ name: "test-client", version: "0.0.0" });

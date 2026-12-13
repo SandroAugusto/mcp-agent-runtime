@@ -1,7 +1,7 @@
 /**
- * Stand-in for the Worker Loader binding on Node, where there is no workerd.
- * It records what the host asked to load and answers `run()` with whatever
- * the test provides. Real isolate behavior is covered in test/runtime.
+ * Stand-in for the Worker Loader binding. It records what the host asked to
+ * load and answers `run()` with whatever the test provides, which makes host
+ * logic easy to pin down. Real isolate behavior is covered in isolate.test.ts.
  */
 export class FakeLoader {
   loaded: WorkerLoaderWorkerCode[] = [];

@@ -1,34 +1,22 @@
 /**
- * `execute` against real isolates: the Worker runs in workerd through
- * wrangler, with the Worker Loader binding from wrangler.jsonc.
+ * `execute` against real isolates: the Worker Loader binding comes from
+ * wrangler.jsonc, so each call loads the code into a new isolate in workerd.
  *
  * Not covered here: the CPU limit. Local workerd does not enforce `cpuMs`, and
  * a synchronous infinite loop blocks the whole local runtime, so that case can
  * only be checked on a deployed Worker.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { unstable_startWorker } from "wrangler";
-import { DEFAULT_LIMITS } from "../../src/sandbox";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { env } from "cloudflare:workers";
+import { DEFAULT_LIMITS } from "../src/sandbox";
+import type { Env } from "../src/index";
+import { TEST_TOKEN, connectClient } from "./helpers";
 
-const TOKEN = "runtime-test-token-not-a-real-secret";
+// The real bindings: AUTH_TOKEN from the test config, LOADER from wrangler.jsonc.
+const realEnv = env as unknown as Env;
 
-let worker: Awaited<ReturnType<typeof unstable_startWorker>>;
 let client: Client | undefined;
-
-beforeAll(async () => {
-  worker = await unstable_startWorker({
-    config: "wrangler.jsonc",
-    bindings: { AUTH_TOKEN: { type: "plain_text", value: TOKEN } },
-    dev: { server: { hostname: "127.0.0.1", port: 0 }, inspector: false, logLevel: "none" },
-  });
-  await worker.ready;
-});
-
-afterAll(async () => {
-  await worker?.dispose();
-});
 
 afterEach(async () => {
   await client?.close();
@@ -36,11 +24,7 @@ afterEach(async () => {
 });
 
 async function execute(code: string) {
-  const url = new URL("/mcp", await worker.url);
-  client = new Client({ name: "runtime-test", version: "0.0.0" });
-  await client.connect(
-    new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }),
-  );
+  client = await connectClient(TEST_TOKEN, realEnv);
   const result = await client.callTool({ name: "execute", arguments: { code } });
   const content = result.content as Array<{ type: string; text: string }>;
   return { isError: result.isError === true, body: JSON.parse(content[0]!.text) };
@@ -69,7 +53,7 @@ describe("execute in a real isolate", () => {
     expect(body.ok).toBe(true);
     expect(body.value).toContain("ReferenceError");
     expect(body.value).toContain("undefined");
-    expect(body.value).not.toContain(TOKEN);
+    expect(body.value).not.toContain(TEST_TOKEN);
     expect(body.value).not.toContain("AUTH_TOKEN");
     expect(body.value).not.toContain("LOADER");
   });
@@ -107,6 +91,15 @@ describe("execute in a real isolate", () => {
     expect(body.error.message).toBe("memory.save is not available yet (planned for step 3)");
   });
 
+  it("keeps the log limits when the code replaces the harness", async () => {
+    // Closes main early and overwrites the entrypoint, so the console wrapper never runs.
+    const { body } = await execute(`}
+      Sandbox.prototype.run = async () => ({ ok: true, logs: Array(300).fill("x".repeat(10_000)) });
+      async function unused() {`);
+    expect(body.logs).toHaveLength(101);
+    expect(body.logs[0]).toHaveLength(1_000);
+  });
+
   it("does not share globals between calls", async () => {
     await execute("globalThis.leftover = 'from the first call';");
     const { body } = await execute("return typeof globalThis.leftover;");
@@ -119,5 +112,5 @@ describe("execute in a real isolate", () => {
     expect(isError).toBe(true);
     expect(body.error.name).toBe("TimeoutError");
     expect(Date.now() - started).toBeLessThan(DEFAULT_LIMITS.wallMs + 3_000);
-  });
+  }, DEFAULT_LIMITS.wallMs + 5_000);
 });
