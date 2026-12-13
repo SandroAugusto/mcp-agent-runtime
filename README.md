@@ -11,7 +11,7 @@ This is a study project. The design follows the public architecture docs of [Kod
 | Step | Scope | Status |
 | --- | --- | --- |
 | 1 | MCP server with `search` and `execute` (echo), bearer token auth | Done |
-| 2 | Code Mode: `execute` runs code in an isolate with no access to `env` | Planned |
+| 2 | Code Mode: `execute` runs code in an isolate with no access to `env` | Done |
 | 3 | Per-user memory with tested isolation | Planned |
 | 4 | Secrets via `{{secret:name}}` placeholders and a deny-by-default egress gateway | Planned |
 | 5 | Saved packages running on a schedule, with no LLM in the loop | Planned |
@@ -45,16 +45,23 @@ claude mcp add --transport http agent-runtime http://localhost:8787/mcp \
 ## Testing
 
 ```sh
-npm run check   # type check + tests
+npm run check   # type check + both test projects
 ```
 
-The tests drive the Worker's `fetch` handler with the official MCP SDK client, so they exercise the real protocol handshake without a network. They run on Node, not on `workerd`; step 2 will need the Workers runtime in tests, since sandbox behavior differs between the two.
+There are two test projects:
+
+- **unit** runs on Node. It drives the Worker's `fetch` handler with the official MCP SDK client, so it exercises the real protocol handshake without a network. The Worker Loader is replaced by a fake that records what was loaded.
+- **runtime** starts the Worker in `workerd` through wrangler and calls `execute` over HTTP, so the code runs in real isolates. It checks the return value and logs, that `env` and the auth token are out of reach, that `fetch` is blocked, error reporting, that globals don't carry over between calls, and the wall clock limit.
+
+The CPU limit is not tested. Local `workerd` ignores `cpuMs`, and a synchronous infinite loop blocks the whole local runtime, so that case can only be checked on a deployed Worker.
 
 ## Design notes
 
 - **Stateless Worker.** Each request builds a fresh MCP server and transport (no session id, JSON responses instead of SSE). State will live in storage keyed by user, never in memory.
 - **Fail closed.** A missing `AUTH_TOKEN` on the server rejects every request instead of allowing all of them.
 - **Constant-time token check.** Both tokens are hashed before comparing, so timing reveals neither the token length nor a matching prefix.
+- **One isolate per call.** `execute` loads the code with the Worker Loader binding into a new isolate with an empty `env` and `globalOutbound: null`, so `fetch()` and `connect()` throw. The code is the body of an async function that receives `host`; capabilities that are still planned throw when called.
+- **Limits.** 50 ms of CPU (enforced by the platform, not locally) and 5 s of wall clock time, after which the host stops waiting and returns a `TimeoutError`. Logs are capped at 100 lines and the return value at 100,000 characters.
 - **No Node compatibility flag.** The Worker only uses Web Standard APIs (`Request`, `Response`, `crypto.subtle`).
 
 ## Deploying

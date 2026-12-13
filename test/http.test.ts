@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE_URL, TEST_TOKEN, callWorker, connectClient } from "./helpers";
+import { BASE_URL, TEST_TOKEN, callWorker, connectClient, fakeLoader } from "./helpers";
 
 const listToolsBody = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
 const mcpHeaders = {
@@ -31,7 +31,7 @@ describe("HTTP layer", () => {
     const response = await callWorker(
       `${BASE_URL}/mcp`,
       { method: "POST", headers: { ...mcpHeaders, Authorization: `Bearer ${TEST_TOKEN}` }, body: listToolsBody },
-      {},
+      { LOADER: fakeLoader.asBinding() },
     );
     expect(response.status).toBe(401);
   });

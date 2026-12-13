@@ -5,17 +5,19 @@ import { createServer } from "./server";
 export interface Env {
   /** Shared bearer token. Set with `wrangler secret put AUTH_TOKEN`, or in `.dev.vars` locally. */
   AUTH_TOKEN?: string;
+  /** Worker Loader binding. The sandbox gets none of the other values in `env`. */
+  LOADER: WorkerLoader;
 }
 
 const MCP_PATH = "/mcp";
 
-async function handleMcp(request: Request): Promise<Response> {
+async function handleMcp(request: Request, env: Env): Promise<Response> {
   // Stateless mode: no session id, JSON responses instead of SSE streams.
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
-  const server = createServer();
+  const server = createServer({ loader: env.LOADER });
   await server.connect(transport);
 
   try {
@@ -41,6 +43,6 @@ export default {
       return unauthorized();
     }
 
-    return handleMcp(request);
+    return handleMcp(request, env);
   },
 } satisfies ExportedHandler<Env>;
