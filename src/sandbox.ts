@@ -163,21 +163,55 @@ export async function runInSandbox(
     // Syntax errors, CPU limit kills and other failures to load or run the isolate.
     return { ok: false, error: errorOf(error), logs: [] };
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
-function normalize(raw: RawResult, maxValueChars: number): ExecuteResult {
-  const logs = Array.isArray(raw.logs) ? raw.logs.map(String) : [];
+const MAX_ERROR_CHARS = 2_000;
 
-  if (!raw.ok) {
-    return { ok: false, error: raw.error ?? { name: "Error", message: "Unknown error" }, logs };
+function cappedString(value: unknown, max: number): string {
+  return String(value).slice(0, max);
+}
+
+/**
+ * Everything in `raw` comes from the isolate, and code there can replace the
+ * harness (for example by overwriting `Sandbox.prototype.run`). So the limits
+ * the harness applies are applied again here, on this side of the boundary.
+ */
+function capLogs(logs: unknown): string[] {
+  if (!Array.isArray(logs)) return [];
+  const kept = logs.slice(0, MAX_LOG_LINES).map((line) => cappedString(line, MAX_LOG_LINE_CHARS));
+  if (logs.length > MAX_LOG_LINES) kept.push(`(${logs.length - MAX_LOG_LINES} more lines dropped)`);
+  return kept;
+}
+
+function normalize(raw: unknown, maxValueChars: number): ExecuteResult {
+  const result = (typeof raw === "object" && raw !== null ? raw : {}) as Partial<RawResult>;
+  const logs = capLogs(result.logs);
+
+  if (result.ok !== true) {
+    const error = (typeof result.error === "object" && result.error !== null ? result.error : {}) as Partial<
+      RawResult["error"] & object
+    >;
+    return {
+      ok: false,
+      error: {
+        name: cappedString(error.name ?? "Error", MAX_ERROR_CHARS),
+        message: cappedString(error.message ?? "Unknown error", MAX_ERROR_CHARS),
+      },
+      logs,
+    };
   }
-  if (raw.valueJson === undefined) {
+  if (result.valueJson === undefined) {
     return { ok: true, value: undefined, logs };
   }
-  if (raw.valueJson.length > maxValueChars) {
-    return { ok: true, value: raw.valueJson.slice(0, maxValueChars), logs, truncated: true };
+  const valueJson = String(result.valueJson);
+  if (valueJson.length > maxValueChars) {
+    return { ok: true, value: valueJson.slice(0, maxValueChars), logs, truncated: true };
   }
-  return { ok: true, value: JSON.parse(raw.valueJson) as unknown, logs };
+  try {
+    return { ok: true, value: JSON.parse(valueJson) as unknown, logs };
+  } catch {
+    return { ok: false, error: { name: "SandboxError", message: "The sandbox returned a value that is not JSON" }, logs };
+  }
 }

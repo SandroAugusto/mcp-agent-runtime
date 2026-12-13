@@ -51,6 +51,26 @@ describe("runInSandbox (host side)", () => {
     expect(result).toEqual({ ok: false, error: { name: "TypeError", message: "boom" }, logs: ["before"] });
   });
 
+  it("caps logs and error text even when the isolate ignores its own limits", async () => {
+    const loader = answer({
+      ok: false,
+      error: { name: "E", message: "m".repeat(10_000) },
+      logs: [...Array(500).keys()].map(() => "x".repeat(5_000)),
+    });
+    const result = await runInSandbox(loader.asBinding(), "...", catalog);
+    expect(result.ok).toBe(false);
+    expect(result.logs).toHaveLength(101);
+    expect(result.logs[0]).toHaveLength(1_000);
+    expect(result.logs[100]).toBe("(400 more lines dropped)");
+    expect((result as { error: { message: string } }).error.message).toHaveLength(2_000);
+  });
+
+  it("rejects a value that is not JSON", async () => {
+    const loader = answer({ ok: true, valueJson: "{not json", logs: [] });
+    const result = await runInSandbox(loader.asBinding(), "...", catalog);
+    expect(result).toMatchObject({ ok: false, error: { name: "SandboxError" } });
+  });
+
   it("reports a failure to load or run the isolate as an error", async () => {
     const loader = new FakeLoader(async () => {
       throw new SyntaxError("Unexpected token");
