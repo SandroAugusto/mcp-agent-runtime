@@ -8,14 +8,24 @@ This is a study project. The design follows the public architecture docs of [Kod
 
 ## Status
 
+This project is finished. It stops after step 2, and steps 3 to 6 won't be built.
+
 | Step | Scope | Status |
 | --- | --- | --- |
 | 1 | MCP server with `search` and `execute` (echo), bearer token auth | Done |
 | 2 | Code Mode: `execute` runs code in a sandbox with no access to `env` | Done |
-| 3 | Per-user memory with tested isolation | Planned |
-| 4 | Secrets via `{{secret:name}}` placeholders and a deny-by-default egress gateway | Planned |
-| 5 | Saved packages running on a schedule, with no LLM in the loop | Planned |
-| 6 | OAuth for remote hosts (optional) | Planned |
+| 3 | Per-user memory with tested isolation | Dropped |
+| 4 | Secrets via `{{secret:name}}` placeholders and a deny-by-default egress gateway | Dropped |
+| 5 | Saved packages running on a schedule, with no LLM in the loop | Dropped |
+| 6 | OAuth for remote hosts (optional) | Dropped |
+
+### Why it stopped
+
+I started this to learn how Kody is designed, mainly the two-tool surface and running model-written code in a sandbox. Steps 1 and 2 covered that, and they were the hard part.
+
+The core of the design is one V8 isolate per `execute` call, through the Worker Loader. That needs the Workers Paid plan, and I wanted this to cost nothing. So I added a QuickJS backend that runs on the Free plan. It works and passes the same tests, but its boundary is weaker and its CPU limit is only an approximation.
+
+The remaining steps didn't justify more time. Memory and scheduled packages are mostly storage and cron. The secrets gateway in step 4 is the one new idea left, and I had no real use for it. I also had no use for the server itself. The coding assistants I already work with have a full shell, memory and scheduled tasks, so `execute` would be a weaker version of what they give me.
 
 ## Running locally
 
