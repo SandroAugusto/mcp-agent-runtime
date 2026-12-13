@@ -52,6 +52,8 @@ function __buildHost(call) {
 }
 
 async function __runGuest(call, main) {
+  // Not every backend has a console (QuickJS doesn't).
+  if (typeof globalThis.console !== "object" || globalThis.console === null) globalThis.console = {};
   const logs = [];
   let dropped = 0;
   for (const level of ["log", "info", "warn", "error", "debug"]) {

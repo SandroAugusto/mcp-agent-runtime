@@ -7,7 +7,7 @@ export const TEST_TOKEN = "test-token-not-a-real-secret";
 export const BASE_URL = "https://mcp.test";
 /** Answers every `execute` as if the code returned 2 and logged "hi". */
 export const fakeLoader = new FakeLoader(async () => ({ ok: true, valueJson: "2", logs: ["hi"] }));
-export const env: Env = { AUTH_TOKEN: TEST_TOKEN, LOADER: fakeLoader.asBinding() };
+export const env: Env = { AUTH_TOKEN: TEST_TOKEN, SANDBOX: "worker-loader", LOADER: fakeLoader.asBinding() };
 
 /** Calls the Worker's fetch handler directly, no network involved. */
 export function callWorker(input: RequestInfo | URL, init?: RequestInit, workerEnv: Env = env) {

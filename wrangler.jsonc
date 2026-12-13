@@ -4,6 +4,14 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
-  // One isolate per `execute` call. See src/sandbox.ts.
-  "worker_loaders": [{ "binding": "LOADER" }]
+  // Default: QuickJS, which runs on the Workers Free plan.
+  "vars": { "SANDBOX": "quickjs" },
+  "env": {
+    // `wrangler dev --env isolate`: one V8 isolate per `execute` call through the
+    // Worker Loader. Deploying this environment needs the Workers Paid plan.
+    "isolate": {
+      "vars": { "SANDBOX": "worker-loader" },
+      "worker_loaders": [{ "binding": "LOADER" }]
+    }
+  }
 }

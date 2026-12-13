@@ -6,7 +6,7 @@ import type { Env } from "../src/index";
 import { FakeLoader } from "./fake-loader";
 import { describeSandboxContract } from "./sandbox-contract";
 
-const loader = (env as unknown as Env).LOADER;
+const loader = (env as unknown as Env).LOADER!;
 const noHost = { capabilities: [], call: async () => null };
 
 describeSandboxContract("WorkerLoaderSandbox", () => new WorkerLoaderSandbox(loader));
