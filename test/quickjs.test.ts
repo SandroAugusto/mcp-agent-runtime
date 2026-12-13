@@ -29,7 +29,7 @@ describe("QuickJsSandbox specifics", () => {
 
   it("stops code that allocates without limit at the memory limit", async () => {
     const result = await new QuickJsSandbox().run(
-      "const chunks = []; while (true) chunks.push(new Array(1 << 20).fill(1));",
+      "const chunks = []; while (true) chunks.push(new ArrayBuffer(8 << 20));",
       noHost,
       { ...DEFAULT_LIMITS, cpuMs: 100_000 },
     );
